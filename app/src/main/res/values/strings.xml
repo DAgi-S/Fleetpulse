@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">FleetPulse</string>
+    <string name="tagline">Live multi-vehicle GPS synced to phone &amp; laptop</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="nav_map">Live Map</string>
+    <string name="nav_vehicles">Vehicles</string>
+    <string name="nav_team">Team</string>
+    <string name="nav_sync">Laptop Sync</string>
+    <string name="tracking_channel_name">Live GPS Broadcast</string>
+    <string name="tracking_channel_desc">Shows active vehicle GPS transmission status</string>
+</resources>

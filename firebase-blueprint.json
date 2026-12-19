@@ -1,0 +1,152 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile and laptop webhook sync preferences, strictly owner-scoped.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the user." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "email": { "type": "string", "description": "Private email address (owner-only)." },
+        "activeFleetId": { "type": "string", "description": "Currently selected fleet ID." },
+        "webhookUrl": { "type": "string", "description": "Optional HTTP/HTTPS endpoint for forwarding GPS pings to a laptop or server." },
+        "webhookSecret": { "type": "string", "description": "Optional bearer/header token for webhook authentication." },
+        "webhookEnabled": { "type": "boolean", "description": "Whether live GPS forwarding to the webhook endpoint is enabled." },
+        "pingIntervalSec": { "type": "integer", "description": "Desired GPS upload interval in seconds (3-300)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "FleetInvite": {
+      "title": "FleetInvite",
+      "description": "Invite code lookup mapping a short uppercase code to a fleet workspace.",
+      "type": "object",
+      "properties": {
+        "inviteCode": { "type": "string", "description": "6-12 character uppercase alphanumeric invite code." },
+        "fleetId": { "type": "string", "description": "Target fleet document ID." },
+        "fleetName": { "type": "string", "description": "Display name of the target fleet." },
+        "ownerId": { "type": "string", "description": "UID of the fleet owner." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["inviteCode", "fleetId", "fleetName", "ownerId", "createdAt", "updatedAt"]
+    },
+    "Fleet": {
+      "title": "Fleet",
+      "description": "Multi-user fleet workspace grouping vehicles and authorized members.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "UID of the fleet creator/owner." },
+        "name": { "type": "string", "description": "Fleet display name." },
+        "inviteCode": { "type": "string", "description": "Active invite code for joining this fleet." },
+        "memberUids": { "type": "array", "description": "Bounded list (max 50) of authorized member UIDs." },
+        "vehicleIds": { "type": "array", "description": "Bounded list (max 50) of vehicle IDs in this fleet." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["ownerId", "name", "inviteCode", "memberUids", "vehicleIds", "createdAt", "updatedAt"]
+    },
+    "FleetMember": {
+      "title": "FleetMember",
+      "description": "Non-PII team member record within a fleet.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Member Firebase Auth UID." },
+        "fleetId": { "type": "string", "description": "Parent fleet ID." },
+        "displayName": { "type": "string", "description": "Member display name." },
+        "role": { "type": "string", "enum": ["OWNER", "DRIVER", "VIEWER"], "description": "Member access role." },
+        "assignedVehicleId": { "type": "string", "description": "Optional assigned vehicle ID." },
+        "assignedVehicleName": { "type": "string", "description": "Optional assigned vehicle name." },
+        "lastSeenMs": { "type": "integer", "description": "Last seen epoch timestamp in milliseconds." },
+        "memberUids": { "type": "array", "description": "Denormalized fleet member UIDs for fast list evaluation." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "fleetId", "displayName", "role", "lastSeenMs", "memberUids", "createdAt", "updatedAt"]
+    },
+    "Vehicle": {
+      "title": "Vehicle",
+      "description": "Tracked fleet vehicle with live GPS telemetry and driver binding.",
+      "type": "object",
+      "properties": {
+        "fleetId": { "type": "string", "description": "Parent fleet ID." },
+        "ownerId": { "type": "string", "description": "UID of the creator." },
+        "memberUids": { "type": "array", "description": "Denormalized fleet member UIDs." },
+        "name": { "type": "string", "description": "Vehicle label (e.g., Delivery Van 01)." },
+        "plateNumber": { "type": "string", "description": "License plate or unit identifier." },
+        "vehicleType": { "type": "string", "enum": ["CAR", "VAN", "TRUCK", "MOTORCYCLE", "BUS"], "description": "Vehicle category." },
+        "status": { "type": "string", "enum": ["MOVING", "IDLE", "OFFLINE"], "description": "Live operational status." },
+        "driverUid": { "type": "string", "description": "UID of the driver currently streaming GPS." },
+        "driverName": { "type": "string", "description": "Display name of the driver." },
+        "latitude": { "type": "number", "description": "Latest GPS latitude (-90..90)." },
+        "longitude": { "type": "number", "description": "Latest GPS longitude (-180..180)." },
+        "speedKmh": { "type": "number", "description": "Latest speed in km/h." },
+        "headingDeg": { "type": "number", "description": "Heading bearing in degrees (0..360)." },
+        "accuracyM": { "type": "number", "description": "GPS horizontal accuracy in meters." },
+        "batteryPct": { "type": "integer", "description": "Transmitting device battery percentage (-1 if unknown)." },
+        "hasFix": { "type": "boolean", "description": "True once a real GPS coordinate has been recorded." },
+        "trackingActive": { "type": "boolean", "description": "True while a device is actively broadcasting this vehicle." },
+        "lastPingMs": { "type": "integer", "description": "Epoch milliseconds of latest GPS update." },
+        "pingCount": { "type": "integer", "description": "Total number of GPS updates received." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "fleetId", "ownerId", "memberUids", "name", "plateNumber", "vehicleType",
+        "status", "driverUid", "driverName", "latitude", "longitude", "speedKmh",
+        "headingDeg", "accuracyM", "batteryPct", "hasFix", "trackingActive",
+        "lastPingMs", "pingCount", "createdAt", "updatedAt"
+      ]
+    },
+    "TrackPoint": {
+      "title": "TrackPoint",
+      "description": "Immutable historical GPS breadcrumb recorded for a vehicle.",
+      "type": "object",
+      "properties": {
+        "fleetId": { "type": "string", "description": "Parent fleet ID." },
+        "vehicleId": { "type": "string", "description": "Parent vehicle ID." },
+        "recordedByUid": { "type": "string", "description": "UID of the device/user that recorded this fix." },
+        "memberUids": { "type": "array", "description": "Denormalized fleet member UIDs." },
+        "latitude": { "type": "number", "description": "GPS latitude." },
+        "longitude": { "type": "number", "description": "GPS longitude." },
+        "speedKmh": { "type": "number", "description": "Speed in km/h." },
+        "headingDeg": { "type": "number", "description": "Heading bearing in degrees." },
+        "accuracyM": { "type": "number", "description": "Horizontal accuracy in meters." },
+        "recordedAtMs": { "type": "integer", "description": "Fix timestamp in epoch milliseconds." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": [
+        "fleetId", "vehicleId", "recordedByUid", "memberUids",
+        "latitude", "longitude", "speedKmh", "headingDeg", "accuracyM",
+        "recordedAtMs", "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile and laptop webhook settings."
+    },
+    "/fleetInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/FleetInvite" },
+      "description": "Invite code lookup documents allowing users to join a fleet by code."
+    },
+    "/fleets/{fleetId}": {
+      "schema": { "$ref": "#/entities/Fleet" },
+      "description": "Multi-user fleet workspace documents."
+    },
+    "/fleets/{fleetId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/FleetMember" },
+      "description": "Fleet member roster without PII email."
+    },
+    "/fleets/{fleetId}/vehicles/{vehicleId}": {
+      "schema": { "$ref": "#/entities/Vehicle" },
+      "description": "Live vehicle telemetry and tracking metadata."
+    },
+    "/fleets/{fleetId}/vehicles/{vehicleId}/tracks/{trackId}": {
+      "schema": { "$ref": "#/entities/TrackPoint" },
+      "description": "Historical GPS route breadcrumb trail."
+    }
+  }
+}

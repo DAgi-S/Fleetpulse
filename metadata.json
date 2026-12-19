@@ -1,0 +1,6 @@
+{
+  "name": "FleetPulse",
+  "description": "Real-time multi-vehicle, multi-user GPS fleet tracking synced across phones and web.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,412 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all access by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidInviteCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 12 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function isNumber(v) {
+      return v is int || v is float;
+    }
+
+    function isValidMemberUids(listVal) {
+      return listVal is list &&
+             listVal.size() >= 1 &&
+             listVal.size() <= 50 &&
+             listVal[0] is string;
+    }
+
+    function isValidVehicleIds(listVal) {
+      return listVal is list &&
+             listVal.size() <= 50 &&
+             (listVal.size() == 0 || listVal[0] is string);
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Entity Validators ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 120)) &&
+             (!('activeFleetId' in data) || data.activeFleetId == null || (data.activeFleetId is string && data.activeFleetId.size() <= 128)) &&
+             (!('webhookUrl' in data) || data.webhookUrl == null || (data.webhookUrl is string && data.webhookUrl.size() <= 500)) &&
+             (!('webhookSecret' in data) || data.webhookSecret == null || (data.webhookSecret is string && data.webhookSecret.size() <= 200)) &&
+             (!('webhookEnabled' in data) || data.webhookEnabled == null || data.webhookEnabled is bool) &&
+             (!('pingIntervalSec' in data) || data.pingIntervalSec == null || (data.pingIntervalSec is int && data.pingIntervalSec >= 3 && data.pingIntervalSec <= 300)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFleetInvite(data) {
+      return isValidInviteCode(data.inviteCode) &&
+             isValidId(data.fleetId) &&
+             data.fleetName is string && data.fleetName.size() >= 1 && data.fleetName.size() <= 80 &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFleet(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             isValidInviteCode(data.inviteCode) &&
+             isValidMemberUids(data.memberUids) &&
+             isValidVehicleIds(data.vehicleIds) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFleetMember(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidId(data.fleetId) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.role in ['OWNER', 'DRIVER', 'VIEWER'] &&
+             (!('assignedVehicleId' in data) || data.assignedVehicleId == null || (data.assignedVehicleId is string && data.assignedVehicleId.size() <= 128)) &&
+             (!('assignedVehicleName' in data) || data.assignedVehicleName == null || (data.assignedVehicleName is string && data.assignedVehicleName.size() <= 80)) &&
+             data.lastSeenMs is int && data.lastSeenMs >= 0 &&
+             isValidMemberUids(data.memberUids) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidVehicle(data) {
+      return isValidId(data.fleetId) &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isValidMemberUids(data.memberUids) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             data.plateNumber is string && data.plateNumber.size() <= 24 &&
+             data.vehicleType in ['CAR', 'VAN', 'TRUCK', 'MOTORCYCLE', 'BUS'] &&
+             data.status in ['MOVING', 'IDLE', 'OFFLINE'] &&
+             data.driverUid is string && data.driverUid.size() <= 128 &&
+             data.driverName is string && data.driverName.size() <= 80 &&
+             isNumber(data.latitude) && data.latitude >= -90 && data.latitude <= 90 &&
+             isNumber(data.longitude) && data.longitude >= -180 && data.longitude <= 180 &&
+             isNumber(data.speedKmh) && data.speedKmh >= 0 && data.speedKmh <= 400 &&
+             isNumber(data.headingDeg) && data.headingDeg >= 0 && data.headingDeg <= 360 &&
+             isNumber(data.accuracyM) && data.accuracyM >= 0 && data.accuracyM <= 50000 &&
+             data.batteryPct is int && data.batteryPct >= -1 && data.batteryPct <= 100 &&
+             data.hasFix is bool &&
+             data.trackingActive is bool &&
+             data.lastPingMs is int && data.lastPingMs >= 0 &&
+             data.pingCount is int && data.pingCount >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTrackPoint(data) {
+      return isValidId(data.fleetId) &&
+             isValidId(data.vehicleId) &&
+             data.recordedByUid is string && data.recordedByUid.size() >= 1 && data.recordedByUid.size() <= 128 &&
+             isValidMemberUids(data.memberUids) &&
+             isNumber(data.latitude) && data.latitude >= -90 && data.latitude <= 90 &&
+             isNumber(data.longitude) && data.longitude >= -180 && data.longitude <= 180 &&
+             isNumber(data.speedKmh) && data.speedKmh >= 0 && data.speedKmh <= 400 &&
+             isNumber(data.headingDeg) && data.headingDeg >= 0 && data.headingDeg <= 360 &&
+             isNumber(data.accuracyM) && data.accuracyM >= 0 && data.accuracyM <= 50000 &&
+             data.recordedAtMs is int && data.recordedAtMs >= 0 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // --- /users/{userId} (strictly owner-only PII & sync prefs) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'activeFleetId', 'webhookUrl', 'webhookSecret', 'webhookEnabled', 'pingIntervalSec', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'activeFleetId', 'webhookUrl', 'webhookSecret', 'webhookEnabled', 'pingIntervalSec', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // --- /fleetInvites/{inviteCode} (get by exact code only; no list) ---
+    match /fleetInvites/{inviteCode} {
+      allow get: if isSignedIn() && isValidInviteCode(inviteCode);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidInviteCode(inviteCode) &&
+                       incoming().inviteCode == inviteCode &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll(['inviteCode', 'fleetId', 'fleetName', 'ownerId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['inviteCode', 'fleetId', 'fleetName', 'ownerId', 'createdAt', 'updatedAt']) &&
+                       isValidFleetInvite(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidInviteCode(inviteCode) &&
+                       isValidFleetInvite(incoming()) &&
+                       existing().ownerId == request.auth.uid &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().inviteCode == existing().inviteCode &&
+                       incoming().fleetId == existing().fleetId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['fleetName', 'updatedAt']);
+
+      allow delete: if isSignedIn() &&
+                       isValidInviteCode(inviteCode) &&
+                       existing().ownerId == request.auth.uid;
+    }
+
+    // --- /fleets/{fleetId} ---
+    match /fleets/{fleetId} {
+      allow get: if isSignedIn() && isValidId(fleetId) && request.auth.uid in existing().memberUids;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(fleetId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().memberUids.size() == 1 &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().vehicleIds.size() == 0 &&
+                       incoming().keys().hasAll(['ownerId', 'name', 'inviteCode', 'memberUids', 'vehicleIds', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'name', 'inviteCode', 'memberUids', 'vehicleIds', 'createdAt', 'updatedAt']) &&
+                       isValidFleet(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(fleetId) &&
+                       isValidFleet(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Owner update
+                         (
+                           existing().ownerId == request.auth.uid &&
+                           incoming().ownerId in incoming().memberUids &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'inviteCode', 'memberUids', 'vehicleIds', 'updatedAt'])
+                         ) ||
+                         // Action: Self-join using valid inviteCode document
+                         (
+                           !(request.auth.uid in existing().memberUids) &&
+                           request.auth.uid in incoming().memberUids &&
+                           incoming().memberUids.hasAll(existing().memberUids) &&
+                           incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                           exists(/databases/$(database)/documents/fleetInvites/$(existing().inviteCode)) &&
+                           get(/databases/$(database)/documents/fleetInvites/$(existing().inviteCode)).data.fleetId == fleetId
+                         ) ||
+                         // Action: Self-leave (non-owner)
+                         (
+                           existing().ownerId != request.auth.uid &&
+                           request.auth.uid in existing().memberUids &&
+                           !(request.auth.uid in incoming().memberUids) &&
+                           existing().memberUids.hasAll(incoming().memberUids) &&
+                           existing().memberUids.size() == incoming().memberUids.size() + 1 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+                         ) ||
+                         // Action: Member registers a newly created vehicle ID
+                         (
+                           request.auth.uid in existing().memberUids &&
+                           incoming().vehicleIds.hasAll(existing().vehicleIds) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['vehicleIds', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(fleetId) && existing().ownerId == request.auth.uid;
+
+      // --- /fleets/{fleetId}/members/{memberUid} ---
+      match /members/{memberUid} {
+        allow get: if isSignedIn() && isValidId(fleetId) && isValidId(memberUid) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(fleetId) &&
+                         isValidId(memberUid) &&
+                         request.auth.uid == memberUid &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().fleetId == fleetId &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll(['userId', 'fleetId', 'displayName', 'role', 'lastSeenMs', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'fleetId', 'displayName', 'role', 'assignedVehicleId', 'assignedVehicleName', 'lastSeenMs', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         isValidFleetMember(incoming()) &&
+                         exists(/databases/$(database)/documents/fleets/$(fleetId)) &&
+                         request.auth.uid in get(/databases/$(database)/documents/fleets/$(fleetId)).data.memberUids &&
+                         (
+                           (incoming().role == 'OWNER' && get(/databases/$(database)/documents/fleets/$(fleetId)).data.ownerId == request.auth.uid) ||
+                           (incoming().role in ['DRIVER', 'VIEWER'])
+                         );
+
+        allow update: if isSignedIn() &&
+                         isValidId(fleetId) &&
+                         isValidId(memberUid) &&
+                         isValidFleetMember(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().fleetId == existing().fleetId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           // Action: Member updates own non-role fields
+                           (
+                             request.auth.uid == memberUid &&
+                             incoming().role == existing().role &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'assignedVehicleId', 'assignedVehicleName', 'lastSeenMs', 'memberUids', 'updatedAt'])
+                           ) ||
+                           // Action: Fleet owner updates role/assignment/members
+                           (
+                             get(/databases/$(database)/documents/fleets/$(fleetId)).data.ownerId == request.auth.uid &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['role', 'assignedVehicleId', 'assignedVehicleName', 'memberUids', 'updatedAt'])
+                           ) ||
+                           // Action: Joining member syncs self into memberUids
+                           (
+                             !(request.auth.uid in existing().memberUids) &&
+                             request.auth.uid in incoming().memberUids &&
+                             incoming().memberUids.hasAll(existing().memberUids) &&
+                             incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                             request.auth.uid in get(/databases/$(database)/documents/fleets/$(fleetId)).data.memberUids
+                           )
+                         );
+
+        allow delete: if isSignedIn() &&
+                         isValidId(fleetId) &&
+                         isValidId(memberUid) &&
+                         (
+                           request.auth.uid == memberUid ||
+                           get(/databases/$(database)/documents/fleets/$(fleetId)).data.ownerId == request.auth.uid
+                         );
+      }
+
+      // --- /fleets/{fleetId}/vehicles/{vehicleId} ---
+      match /vehicles/{vehicleId} {
+        allow get: if isSignedIn() && isValidId(fleetId) && isValidId(vehicleId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(fleetId) &&
+                         isValidId(vehicleId) &&
+                         incoming().fleetId == fleetId &&
+                         incoming().ownerId == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll([
+                           'fleetId', 'ownerId', 'memberUids', 'name', 'plateNumber', 'vehicleType',
+                           'status', 'driverUid', 'driverName', 'latitude', 'longitude', 'speedKmh',
+                           'headingDeg', 'accuracyM', 'batteryPct', 'hasFix', 'trackingActive',
+                           'lastPingMs', 'pingCount', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'fleetId', 'ownerId', 'memberUids', 'name', 'plateNumber', 'vehicleType',
+                           'status', 'driverUid', 'driverName', 'latitude', 'longitude', 'speedKmh',
+                           'headingDeg', 'accuracyM', 'batteryPct', 'hasFix', 'trackingActive',
+                           'lastPingMs', 'pingCount', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidVehicle(incoming()) &&
+                         exists(/databases/$(database)/documents/fleets/$(fleetId)) &&
+                         request.auth.uid in get(/databases/$(database)/documents/fleets/$(fleetId)).data.memberUids;
+
+        allow update: if isSignedIn() &&
+                         isValidId(fleetId) &&
+                         isValidId(vehicleId) &&
+                         isValidVehicle(incoming()) &&
+                         incoming().fleetId == existing().fleetId &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           // Action: Fleet member updates telemetry or vehicle metadata
+                           (
+                             request.auth.uid in existing().memberUids &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'name', 'plateNumber', 'vehicleType', 'status', 'driverUid', 'driverName',
+                               'latitude', 'longitude', 'speedKmh', 'headingDeg', 'accuracyM', 'batteryPct',
+                               'hasFix', 'trackingActive', 'lastPingMs', 'pingCount', 'memberUids', 'updatedAt'
+                             ])
+                           ) ||
+                           // Action: Newly joined fleet member syncs self into memberUids
+                           (
+                             !(request.auth.uid in existing().memberUids) &&
+                             request.auth.uid in incoming().memberUids &&
+                             incoming().memberUids.hasAll(existing().memberUids) &&
+                             incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                             request.auth.uid in get(/databases/$(database)/documents/fleets/$(fleetId)).data.memberUids
+                           )
+                         );
+
+        allow delete: if isSignedIn() &&
+                         isValidId(fleetId) &&
+                         isValidId(vehicleId) &&
+                         request.auth.uid in existing().memberUids &&
+                         (
+                           existing().ownerId == request.auth.uid ||
+                           get(/databases/$(database)/documents/fleets/$(fleetId)).data.ownerId == request.auth.uid
+                         );
+
+        // --- /fleets/{fleetId}/vehicles/{vehicleId}/tracks/{trackId} ---
+        match /tracks/{trackId} {
+          allow get: if isSignedIn() && isValidId(fleetId) && isValidId(vehicleId) && isValidId(trackId) && request.auth.uid in existing().memberUids;
+          allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+          allow create: if isSignedIn() &&
+                           isValidId(fleetId) &&
+                           isValidId(vehicleId) &&
+                           isValidId(trackId) &&
+                           incoming().fleetId == fleetId &&
+                           incoming().vehicleId == vehicleId &&
+                           incoming().recordedByUid == request.auth.uid &&
+                           request.auth.uid in incoming().memberUids &&
+                           incoming().keys().hasAll([
+                             'fleetId', 'vehicleId', 'recordedByUid', 'memberUids',
+                             'latitude', 'longitude', 'speedKmh', 'headingDeg', 'accuracyM',
+                             'recordedAtMs', 'createdAt'
+                           ]) &&
+                           incoming().keys().hasOnly([
+                             'fleetId', 'vehicleId', 'recordedByUid', 'memberUids',
+                             'latitude', 'longitude', 'speedKmh', 'headingDeg', 'accuracyM',
+                             'recordedAtMs', 'createdAt'
+                           ]) &&
+                           isValidTrackPoint(incoming()) &&
+                           exists(/databases/$(database)/documents/fleets/$(fleetId)/vehicles/$(vehicleId)) &&
+                           request.auth.uid in get(/databases/$(database)/documents/fleets/$(fleetId)/vehicles/$(vehicleId)).data.memberUids;
+
+          allow update: if false;
+
+          allow delete: if isSignedIn() &&
+                           isValidId(fleetId) &&
+                           isValidId(vehicleId) &&
+                           isValidId(trackId) &&
+                           request.auth.uid in existing().memberUids &&
+                           (
+                             existing().recordedByUid == request.auth.uid ||
+                             get(/databases/$(database)/documents/fleets/$(fleetId)).data.ownerId == request.auth.uid
+                           );
+        }
+      }
+    }
+  }
+}
